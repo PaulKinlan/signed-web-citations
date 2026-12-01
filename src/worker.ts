@@ -1,10 +1,30 @@
-import { signMessage } from "./rfc9421.ts";
+import { computeCanonicalBlockDigests, signMessage } from "./rfc9421.ts";
 
 interface SigningContext {
   kid: string;
   privateKey: CryptoKey;
   publicKeyJwk: JsonWebKey;
 }
+
+const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self' https://aifoc.us https://*.aifoc.us http://localhost:* http://127.0.0.1:*",
+].join("; ");
+
+const NO_CACHE_STATIC_PATHS = new Set([
+  "/",
+  "/index.html",
+  "/styles.css",
+  "/app.js",
+]);
 
 let signingCtxPromise: Promise<SigningContext> | null = null;
 
@@ -97,6 +117,31 @@ const ARTICLES: Record<
   },
 };
 
+function applySecurityHeaders(headers: Headers): void {
+  headers.set("Content-Security-Policy", APP_CSP);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  headers.delete("X-Frame-Options");
+}
+
+async function serveStaticAsset(request: Request, env: Env, pathname: string): Promise<Response> {
+  const assetReq =
+    pathname === "/"
+      ? new Request(new URL("/index.html", request.url).toString(), { method: request.method })
+      : request;
+  const assetResponse = await env.ASSETS.fetch(assetReq);
+  const headers = new Headers(assetResponse.headers);
+  if (NO_CACHE_STATIC_PATHS.has(pathname) || pathname.startsWith("/lib/")) {
+    headers.set("Cache-Control", "no-cache");
+  }
+  applySecurityHeaders(headers);
+  return new Response(request.method === "HEAD" ? null : assetResponse.body, {
+    status: assetResponse.status,
+    headers,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -108,42 +153,50 @@ export default {
 
     if (pathname === "/.well-known/http-message-signatures-directory") {
       const ctx = await getSigningContext();
-      return new Response(
-        JSON.stringify({ keys: [ctx.publicKeyJwk] }, null, 2),
-        {
-          status: 200,
-          headers: corsHeaders({
-            "Content-Type": "application/http-message-signatures-directory+json; charset=utf-8",
-          }),
-        },
+      const headers = new Headers(
+        corsHeaders({
+          "Content-Type": "application/http-message-signatures-directory+json; charset=utf-8",
+        }),
       );
+      applySecurityHeaders(headers);
+      return new Response(JSON.stringify({ keys: [ctx.publicKeyJwk] }, null, 2), {
+        status: 200,
+        headers,
+      });
     }
 
     if (pathname.startsWith("/api/articles/")) {
       const id = pathname.slice("/api/articles/".length).split("/")[0] || "";
       const article = ARTICLES[id];
       if (!article) {
+        const headers = new Headers(corsHeaders({ "Content-Type": "application/json; charset=utf-8" }));
+        applySecurityHeaders(headers);
         return new Response(JSON.stringify({ error: "Unknown article id" }), {
           status: 404,
-          headers: corsHeaders({ "Content-Type": "application/json; charset=utf-8" }),
+          headers,
         });
       }
       const rawBody = JSON.stringify(article, null, 2);
-      return buildSignedJsonResponse("GET", pathname, rawBody);
+      const blockDigests = await computeCanonicalBlockDigests(article.paragraphs);
+      return buildSignedJsonResponse("GET", pathname, rawBody, blockDigests);
     }
 
     if (pathname === "/api/sign-custom") {
       if (request.method !== "POST") {
+        const headers = new Headers(corsHeaders({ "Content-Type": "application/json; charset=utf-8" }));
+        applySecurityHeaders(headers);
         return new Response(JSON.stringify({ error: "POST required" }), {
           status: 405,
-          headers: corsHeaders({ "Content-Type": "application/json; charset=utf-8" }),
+          headers,
         });
       }
       const rawInput = await request.text();
       if (rawInput.length > 16384) {
+        const headers = new Headers(corsHeaders({ "Content-Type": "application/json; charset=utf-8" }));
+        applySecurityHeaders(headers);
         return new Response(JSON.stringify({ error: "Payload exceeds 16 KiB limit" }), {
           status: 413,
-          headers: corsHeaders({ "Content-Type": "application/json; charset=utf-8" }),
+          headers,
         });
       }
       let claim = rawInput;
@@ -153,15 +206,24 @@ export default {
       } catch {
         // Accept raw plaintext as claim if non-JSON
       }
+      const cleanClaim = String(claim).slice(0, 1200);
       const doc = {
         id: "custom-claim",
         issuedAt: new Date().toISOString(),
-        claim: String(claim).slice(0, 1200),
+        paragraphs: [
+          {
+            id: "c1",
+            text: cleanClaim,
+            textFragment: `#:~:text=${encodeURIComponent(cleanClaim.slice(0, 48))}`,
+          },
+        ],
+        claim: cleanClaim,
       };
-      return buildSignedJsonResponse("POST", pathname, JSON.stringify(doc, null, 2));
+      const blockDigests = await computeCanonicalBlockDigests(doc.paragraphs);
+      return buildSignedJsonResponse("POST", pathname, JSON.stringify(doc, null, 2), blockDigests);
     }
 
-    return env.ASSETS.fetch(request);
+    return serveStaticAsset(request, env, pathname);
   },
 };
 
@@ -171,7 +233,7 @@ function corsHeaders(extra: Record<string, string> = {}): Record<string, string>
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Expose-Headers":
-      "Content-Digest, Signature-Input, Signature, X-Signature-Key-Jwk, X-Key-Directory",
+      "Content-Digest, Signature-Input, Signature, X-Block-Digests, X-Signature-Key-Jwk, X-Key-Directory",
     "Access-Control-Max-Age": "86400",
     "Cache-Control": "no-store",
     ...extra,
@@ -182,19 +244,39 @@ async function buildSignedJsonResponse(
   method: string,
   path: string,
   rawBody: string,
+  blockDigests?: string,
 ): Promise<Response> {
   const ctx = await getSigningContext();
-  const signed = await signMessage(ctx.privateKey, ctx.kid, method, path, rawBody);
+  const extraSignedHeaders: Array<[string, string]> = blockDigests
+    ? [["x-block-digests", blockDigests]]
+    : [];
+  const signed = await signMessage(
+    ctx.privateKey,
+    ctx.kid,
+    method,
+    path,
+    rawBody,
+    Math.floor(Date.now() / 1000),
+    extraSignedHeaders,
+  );
+
+  const extraResponseHeaders: Record<string, string> = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Digest": signed.contentDigest,
+    "Signature-Input": signed.signatureInput,
+    Signature: signed.signature,
+    "X-Signature-Key-Jwk": JSON.stringify(ctx.publicKeyJwk),
+    "X-Key-Directory": "/.well-known/http-message-signatures-directory",
+  };
+  if (blockDigests) {
+    extraResponseHeaders["X-Block-Digests"] = blockDigests;
+  }
+
+  const headers = new Headers(corsHeaders(extraResponseHeaders));
+  applySecurityHeaders(headers);
 
   return new Response(rawBody, {
     status: 200,
-    headers: corsHeaders({
-      "Content-Type": "application/json; charset=utf-8",
-      "Content-Digest": signed.contentDigest,
-      "Signature-Input": signed.signatureInput,
-      Signature: signed.signature,
-      "X-Signature-Key-Jwk": JSON.stringify(ctx.publicKeyJwk),
-      "X-Key-Directory": "/.well-known/http-message-signatures-directory",
-    }),
+    headers,
   });
 }

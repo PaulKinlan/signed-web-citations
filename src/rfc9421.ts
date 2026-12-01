@@ -39,6 +39,25 @@ export async function computeContentDigest(bodyText: string): Promise<string> {
   return `sha-256=:${bytesToBase64(new Uint8Array(digest))}:`;
 }
 
+export function normalizeCanonicalBlockText(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+export async function computeCanonicalBlockDigests(
+  blocks: Array<{ id: string; text: string }>,
+): Promise<string> {
+  const entries: string[] = [];
+  for (const block of blocks) {
+    const canonical = normalizeCanonicalBlockText(block.text);
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(canonical),
+    );
+    entries.push(`${block.id}=:${bytesToBase64(new Uint8Array(digest))}:`);
+  }
+  return entries.join(", ");
+}
+
 export function buildSignatureParams(
   coveredComponents: string[],
   created: number,
@@ -65,18 +84,18 @@ export async function signMessage(
   path: string,
   bodyText: string,
   created = Math.floor(Date.now() / 1000),
+  extraHeaders: Array<[string, string]> = [],
 ): Promise<SignedMessageHeaders> {
   const contentDigest = await computeContentDigest(bodyText);
-  const covered = ["@method", "@path", "content-digest"];
+  const components: Array<[string, string]> = [
+    ["@method", method.toUpperCase()],
+    ["@path", path],
+    ["content-digest", contentDigest],
+    ...extraHeaders.map(([k, v]): [string, string] => [k.toLowerCase(), v]),
+  ];
+  const covered = components.map(([name]) => name);
   const sigParams = buildSignatureParams(covered, created, keyId);
-  const signatureBase = buildSignatureBase(
-    [
-      ["@method", method.toUpperCase()],
-      ["@path", path],
-      ["content-digest", contentDigest],
-    ],
-    sigParams,
-  );
+  const signatureBase = buildSignatureBase(components, sigParams);
   const sigBuf = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
     privateKey,
@@ -98,6 +117,7 @@ export async function verifyMessage(
   contentDigestHeader: string,
   signatureInputHeader: string,
   signatureHeader: string,
+  extraHeaders: Record<string, string> = {},
 ): Promise<VerificationReport> {
   const expectedDigest = await computeContentDigest(bodyText);
   const digestMatches = expectedDigest === contentDigestHeader.trim();
@@ -116,14 +136,25 @@ export async function verifyMessage(
   }
 
   const signatureParamsValue = sigParamsMatch[1].trim();
-  const signatureBase = buildSignatureBase(
-    [
-      ["@method", method.toUpperCase()],
-      ["@path", path],
-      ["content-digest", contentDigestHeader.trim()],
-    ],
-    signatureParamsValue,
-  );
+  const coveredMatch = signatureParamsValue.match(/^\(([^)]*)\)/);
+  const coveredNames = coveredMatch
+    ? [...coveredMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
+    : ["@method", "@path", "content-digest"];
+
+  const headerLookup: Record<string, string> = {
+    "@method": method.toUpperCase(),
+    "@path": path,
+    "content-digest": contentDigestHeader.trim(),
+  };
+  for (const [k, v] of Object.entries(extraHeaders)) {
+    headerLookup[k.toLowerCase()] = v.trim();
+  }
+
+  const components: Array<[string, string]> = coveredNames.map((name) => [
+    name,
+    headerLookup[name] ?? "",
+  ]);
+  const signatureBase = buildSignatureBase(components, signatureParamsValue);
 
   let signatureMatches = false;
   try {

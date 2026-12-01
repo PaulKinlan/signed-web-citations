@@ -4,82 +4,241 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Signed Web Citations — RFC 9421 HTTP Message Signatures</title>
-  <meta name="description" content="Cryptographic provenance for summarized and transcluded web excerpts using RFC 9421 HTTP Message Signatures, RFC 9530 Content-Digest, and URL Text Fragments.">
+  <meta name="description" content="Cryptographic provenance for quoted and transcluded web excerpts using RFC 9421 HTTP Message Signatures, RFC 9530 Content-Digest, canonical block digests, and URL Text Fragments.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="eyebrow-row">
         <div class="breadcrumb-links">
-          <span>Platform Probe 04</span>
-          <a href="https://aifoc.us/hypermedia/" target="_blank" rel="noopener">Essay: Hypermedia</a>
-          <a href="https://www.rfc-editor.org/rfc/rfc9421" target="_blank" rel="noopener">RFC 9421 Spec</a>
-          <a href="https://github.com/PaulKinlan/signed-web-citations" target="_blank" rel="noopener">GitHub Source</a>
-          <a href="/.well-known/http-message-signatures-directory" target="_blank" rel="noopener">/.well-known/http-message-signatures-directory</a>
+          <a href="https://aifoc.us/hypermedia/" target="_blank" rel="noopener">&larr; aifoc.us / hypermedia</a>
+          <a href="https://www.rfc-editor.org/rfc/rfc9421" target="_blank" rel="noopener">RFC 9421</a>
+          <a href="https://www.rfc-editor.org/rfc/rfc9530" target="_blank" rel="noopener">RFC 9530</a>
+          <a href="/.well-known/http-message-signatures-directory" target="_blank" rel="noopener">/.well-known directory</a>
+          <a href="https://github.com/PaulKinlan/signed-web-citations" target="_blank" rel="noopener">GitHub</a>
         </div>
-        <div class="pill">ECDSA P-256 · SHA-256 Content-Digest</div>
+        <div class="pill">ECDSA P-256 &middot; SHA-256 Content-Digest</div>
       </div>
       <h1>Signed Web Citations</h1>
       <p class="hero-thesis">
-        <strong>What this explores:</strong> Summarized cards and transcluded quotes typically offer no proof that displayed prose actually came verbatim from the origin server. This prototype signs HTTP payloads at the Cloudflare Worker edge with RFC 9421 + RFC 9530 and verifies quoted bytes in-browser using WebCrypto.
+        When an application summarizes or quotes an article, readers have no cryptographic proof that the quoted excerpt
+        matches what the publisher served. This Worker signs origin responses with RFC 9530 <code>Content-Digest</code>,
+        canonical per-paragraph <code>X-Block-Digests</code>, and RFC 9421 HTTP Message Signatures verified directly in
+        the browser via <code>crypto.subtle.verify()</code>.
       </p>
     </div>
   </header>
 
   <main>
-    <section class="why-callout" aria-label="Why this lab exists and what it is useful for">
+    <section class="why-callout" aria-label="Hypothesis and evaluation signals">
       <div class="why-callout-grid">
         <div class="why-callout-item">
-          <span class="why-label">Why this exists</span>
-          <p>When an application summarizes or quotes an article, readers have no cryptographic proof that the excerpt came unaltered from the publisher's origin at that point in time.</p>
+          <span class="why-label">Hypothesis</span>
+          <p>
+            Combining RFC 9530 <code>Content-Digest</code> and RFC 9421 HTTP Message Signatures lets browsers verify
+            in-tab that a quoted passage matches exact origin bytes served by the publisher.
+          </p>
         </div>
         <div class="why-callout-item">
-          <span class="why-label">What it is good for</span>
-          <p>Verifying end-to-end RFC 9530 <code>Content-Digest</code> and RFC 9421 HTTP Message Signatures directly in the browser using native <code>crypto.subtle.verify()</code>.</p>
+          <span class="why-label">Confirm signal</span>
+          <p>
+            Origin signatures validate via <code>crypto.subtle.verify()</code> against
+            <code>/.well-known/http-message-signatures-directory</code>, and altering a single word highlights the diff
+            and fails verification immediately.
+          </p>
         </div>
         <div class="why-callout-item">
-          <span class="why-label">What to try first</span>
-          <p>Click <strong>Fetch &amp; Verify Origin Bytes</strong> to verify an authentic signed quote first, then alter a single word in the <strong>Tamper Test &amp; Re-Verify Payload</strong> editor (or click <strong>Tamper 1 Word Automatically</strong>) and click <strong>Re-Verify Current Bytes</strong> to watch native WebCrypto signature verification reject it.</p>
+          <span class="why-label">Falsify signal</span>
+          <p>
+            CDN wrapper injections or minor whitespace normalization break whole-body byte-level
+            <code>Content-Digest</code> checks unless canonical block spans are signed independently.
+          </p>
         </div>
       </div>
     </section>
+
     <nav class="lab-jump-bar" aria-label="Quick section navigation">
-      <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; Code &amp; Page Setup</a>
-      <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Skip to Live Interactive Demo</a>
+      <a class="jump-pill jump-pill-demo" href="#live-demo">&#9654; Live Verification Workbench</a>
+      <a class="jump-pill jump-pill-code" href="#developer-code">&lt;/&gt; How This Is Set Up</a>
     </nav>
-    <section id="developer-code" class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
+
+    <div id="live-demo" class="live-demo-anchor" tabindex="-1"></div>
+
+    <div class="workspace-split">
+      <div class="workspace-main">
+        <section class="panel" aria-labelledby="step1-heading">
+          <h2 id="step1-heading">1. Fetch Signed Origin Document</h2>
+          <p class="lead">
+            Fetches <code>GET /api/articles/:id</code> and the publisher key directory at
+            <code>/.well-known/http-message-signatures-directory</code>, then verifies both whole-body and per-paragraph
+            signed digests.
+          </p>
+          <div class="controls">
+            <label for="article-select" class="field-label">Article:</label>
+            <select id="article-select">
+              <option value="hypermedia">Four-Direction Hypermedia (/api/articles/hypermedia)</option>
+              <option value="sandbox">Browser Execution Sandbox (/api/articles/sandbox)</option>
+              <option value="web-islands">Composable Web Islands (/api/articles/web-islands)</option>
+            </select>
+            <button type="button" id="btn-fetch-article" class="action">Fetch &amp; Verify Origin Bytes</button>
+          </div>
+          <div id="key-source-note" class="key-source-note" role="status" aria-live="polite">
+            Waiting for key directory fetch...
+          </div>
+          <div id="cited-fragments" class="citations-list"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="step2-heading">
+          <h2 id="step2-heading">2. Tamper &amp; CDN Rewrite Verifier</h2>
+          <p class="lead">
+            Edit any character below to test single-word tampering (confirm signal), or inject a harmless CDN wrapper /
+            whitespace change to compare whole-body vs. canonical block-span signatures (falsify signal).
+          </p>
+          <label for="payload-editor" class="field-label">Received HTTP response body:</label>
+          <textarea id="payload-editor" rows="10"></textarea>
+          <div class="controls controls-spaced">
+            <button type="button" id="btn-reverify" class="action">Re-Verify Current Bytes</button>
+            <button type="button" id="btn-mutate" class="secondary">Tamper 1 Word</button>
+            <button type="button" id="btn-cdn-rewrite" class="secondary">Simulate CDN Wrapper / Whitespace</button>
+            <button type="button" id="btn-restore" class="secondary">Restore Signed Bytes</button>
+          </div>
+
+          <div class="verdict-grid" role="status" aria-live="polite">
+            <div class="verdict-card">
+              <span class="verdict-label">Whole-Body RFC 9530 + 9421</span>
+              <span id="verdict-badge" class="badge badge-ok">Awaiting fetch</span>
+              <p id="verdict-detail" class="verdict-detail"></p>
+            </div>
+            <div class="verdict-card">
+              <span class="verdict-label">Signed Canonical Block Spans</span>
+              <span id="block-verdict-badge" class="badge badge-ok">Awaiting fetch</span>
+              <p id="block-verdict-detail" class="verdict-detail"></p>
+            </div>
+          </div>
+
+          <h3>Origin vs. Current Word Diff</h3>
+          <div id="diff-output" class="diff-box">Load an article to inspect byte verification diff.</div>
+        </section>
+
+        <section class="panel" aria-labelledby="step3-heading">
+          <h2 id="step3-heading">3. Sign Custom Excerpt at Edge (<code>POST /api/sign-custom</code>)</h2>
+          <p class="lead">
+            Submit any sentence to mint fresh RFC 9530 <code>Content-Digest</code>, <code>X-Block-Digests</code>, and
+            RFC 9421 ECDSA P-256 signature headers from the Worker.
+          </p>
+          <div class="controls">
+            <label for="custom-claim-input" class="field-label">Excerpt text:</label>
+            <input
+              type="text"
+              id="custom-claim-input"
+              class="claim-input"
+              value="Quoted excerpts carry SHA-256 + ECDSA P-256 origin proof."
+            >
+            <button type="button" id="btn-sign-custom" class="action">Sign via Edge Worker</button>
+          </div>
+        </section>
+      </div>
+
+      <aside class="inspector-pane" aria-label="RFC 9421 headers and signature base">
+        <h2>RFC 9421 Wire &amp; Signature-Base</h2>
+        <p class="inspector-sub">
+          Live HTTP headers read via <code>res.headers</code>, key directory JWK, and reconstructed canonical
+          <code>Signature-Base</code>.
+          <a class="inspector-link" href="https://github.com/PaulKinlan/signed-web-citations/blob/main/src/rfc9421.ts" target="_blank" rel="noopener">View src/rfc9421.ts</a>
+        </p>
+
+        <details class="wire-section" name="wire-rfc" open>
+          <summary>1. Live Signed HTTP Response Headers</summary>
+          <pre class="code-view" tabindex="0"><code id="wire-headers-pre">Fetch an article or custom claim...</code></pre>
+        </details>
+
+        <details class="wire-section" name="wire-rfc">
+          <summary>2. Canonical RFC 9421 @signature-base</summary>
+          <pre class="code-view" tabindex="0"><code id="wire-sigbase-pre"></code></pre>
+        </details>
+
+        <details class="wire-section" name="wire-rfc">
+          <summary>3. Publisher JWK (/.well-known directory)</summary>
+          <pre class="code-view" tabindex="0"><code id="wire-jwk-pre"></code></pre>
+        </details>
+
+        <details class="wire-section" name="wire-rfc">
+          <summary>4. Browser Verification Code (verifier.js)</summary>
+          <pre class="code-view" tabindex="0"><code id="wire-code-pre"></code></pre>
+        </details>
+      </aside>
+    </div>
+
+    <section class="panel diagram-panel" aria-labelledby="pipeline-heading">
+      <h2 id="pipeline-heading">RFC 9421 Sign-and-Verify Pipeline</h2>
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 560 165" class="pipeline-svg" role="img" aria-label="RFC 9421 sign and verify pipeline diagram">
+          <rect x="10" y="20" width="160" height="122" rx="6" fill="#ffffff" stroke="#cfc8b8" />
+          <text x="90" y="44" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#161614">Origin Edge Worker</text>
+          <text x="90" y="66" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#57534e">1. SHA-256 body + blocks</text>
+          <text x="90" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#57534e">2. Build Signature-Base</text>
+          <text x="90" y="102" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">3. Sign ECDSA P-256</text>
+
+          <line x1="172" y1="81" x2="210" y2="81" stroke="#78716c" stroke-width="1.5" />
+
+          <rect x="212" y="20" width="144" height="122" rx="6" fill="#eff6ff" stroke="#1d4ed8" />
+          <text x="284" y="44" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#1e3a8a">HTTP Wire Headers</text>
+          <text x="284" y="66" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">Content-Digest</text>
+          <text x="284" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">X-Block-Digests</text>
+          <text x="284" y="102" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">Signature-Input</text>
+          <text x="284" y="120" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">Signature</text>
+
+          <line x1="358" y1="81" x2="396" y2="81" stroke="#78716c" stroke-width="1.5" />
+
+          <rect id="diag-verify-box" x="398" y="20" width="152" height="122" rx="6" fill="#dcfce7" stroke="#15803d" />
+          <text x="474" y="44" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#14532d">Client Browser</text>
+          <text x="474" y="68" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#15803d">Fetch /.well-known JWK</text>
+          <text x="474" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#15803d">crypto.subtle.verify</text>
+          <text id="diag-status-txt" x="474" y="114" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="#15803d">READY</text>
+        </svg>
+      </div>
+    </section>
+
+    <section id="developer-code" class="dev-blueprint" aria-label="How this lab is set up">
       <div class="blueprint-header">
-        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
-        <h2>What You Actually Write With This Pattern</h2>
-        <p class="blueprint-intro">Attach RFC 9530 <code>Content-Digest</code> and RFC 9421 ECDSA P-256 <code>Signature</code> headers at the origin Worker (<code>src/rfc9421.ts</code>), publish public verification keys at <code>/.well-known/http-message-signatures-directory</code>, and verify quoted bytes client-side with <code>crypto.subtle.verify()</code>.</p>
-        <div class="blueprint-files" aria-label="Real implementation source files">
-          <span class="blueprint-files-label">Real source files:</span>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/signed-web-citations/blob/main/public/index.html" target="_blank" rel="noopener noreferrer">public/index.html</a>
+        <span class="blueprint-eyebrow">How This Is Set Up</span>
+        <h2>Implementation &amp; Verification Contract</h2>
+        <p class="blueprint-intro">
+          The Worker attaches RFC 9530 <code>Content-Digest</code>, canonical <code>X-Block-Digests</code>, and RFC 9421
+          ECDSA P-256 <code>Signature</code> headers in <code>src/rfc9421.ts</code>, serves the publisher JWK at
+          <code>/.well-known/http-message-signatures-directory</code>, and verifies bytes client-side in
+          <code>public/lib/verifier.js</code> using WebCrypto.
+        </p>
+        <div class="blueprint-files" aria-label="Implementation source files">
+          <span class="blueprint-files-label">Source files:</span>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/signed-web-citations/blob/main/src/rfc9421.ts" target="_blank" rel="noopener noreferrer">src/rfc9421.ts</a>
-          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/signed-web-citations/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
           <a class="blueprint-file-link" href="https://github.com/PaulKinlan/signed-web-citations/blob/main/src/worker.ts" target="_blank" rel="noopener noreferrer">src/worker.ts</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/signed-web-citations/blob/main/public/lib/verifier.js" target="_blank" rel="noopener noreferrer">public/lib/verifier.js</a>
+          <a class="blueprint-file-link" href="https://github.com/PaulKinlan/signed-web-citations/blob/main/public/app.js" target="_blank" rel="noopener noreferrer">public/app.js</a>
         </div>
       </div>
+
       <div class="blueprint-compare">
         <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code>// Unverified quote card: no cryptographic binding to origin response bytes
+          <span class="blueprint-col-label blueprint-label-today">Without signed citations</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// Unverified quote card: no cryptographic binding to origin bytes
 const citation = {
   quote: "Effective isolation requires an opaque null origin.",
   sourceUrl: "https://aifoc.us/the-browser-is-the-sandbox/#:~:text=opaque",
 };
 
-// Any cache, proxy, or summarization step can alter words without detection
+// Any proxy, cache, or summarization step can alter words silently
 cardQuoteEl.textContent = citation.quote;
 cardLinkEl.href = citation.sourceUrl;</code></pre>
         </div>
         <div class="blueprint-col">
-          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
-          <pre class="code-view blueprint-code" tabindex="0"><code>// public/lib/verifier.js — fetch origin bytes + key directory and verify SHA-256 + ECDSA P-256
+          <span class="blueprint-col-label blueprint-label-future">With RFC 9421 + RFC 9530 + Block Digests</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// public/app.js + public/lib/verifier.js
 const [res, dir] = await Promise.all([
   fetch("/api/articles/sandbox", { cache: "no-store" }),
   fetch("/.well-known/http-message-signatures-directory").then((r) =&gt; r.json()),
@@ -93,187 +252,63 @@ const report = await verifySignedResponse({
   contentDigestHeader: res.headers.get("Content-Digest"),
   signatureInputHeader: res.headers.get("Signature-Input"),
   signatureHeader: res.headers.get("Signature"),
-});
-// report.valid === true only when SHA-256 Content-Digest and ECDSA Signature-Base match</code></pre>
+  extraHeaders: { "x-block-digests": res.headers.get("X-Block-Digests") },
+});</code></pre>
         </div>
       </div>
+
       <details class="blueprint-details blueprint-setup" open>
-        <summary>Complete Page Setup: Real Definition, HTML Markup &amp; Wiring</summary>
-        <p class="blueprint-setup-note">End-to-end wiring from the verification controls in <code>public/index.html</code>, the <code>/.well-known/http-message-signatures-directory</code> JWK format and RFC 9421 / 9530 header construction in <code>src/worker.ts</code> &amp; <code>src/rfc9421.ts</code>, to the browser <code>crypto.subtle.verify()</code> tamper-check flow in <code>public/app.js</code> (using <code>public/lib/verifier.js</code>).</p>
-        <pre class="code-view blueprint-code" tabindex="0"><code>&lt;!-- 1. Page HTML Setup (public/index.html) --&gt;
-&lt;select id="article-select"&gt;&lt;option value="hypermedia"&gt;Four-Direction Hypermedia (/api/articles/hypermedia)&lt;/option&gt;&lt;/select&gt;
-&lt;button type="button" id="btn-fetch-article"&gt;Fetch &amp;amp; Verify Origin Bytes&lt;/button&gt;
-&lt;textarea id="payload-editor" rows="10"&gt;&lt;/textarea&gt;
-&lt;button type="button" id="btn-reverify"&gt;Re-Verify Current Bytes&lt;/button&gt;
-&lt;button type="button" id="btn-mutate"&gt;Tamper 1 Word Automatically&lt;/button&gt;
-&lt;span id="verdict-badge" class="badge badge-ok"&gt;Awaiting fetch&lt;/span&gt;
-&lt;script type="module" src="/app.js"&gt;&lt;/script&gt;
-
-// 2. Concrete Key Directory JWK &amp; RFC 9421 / 9530 Header Builder (src/worker.ts + src/rfc9421.ts)
-// GET /.well-known/http-message-signatures-directory -&gt; application/http-message-signatures-directory+json; charset=utf-8
-const directoryPayload = {
-  keys: [{ kty: "EC", crv: "P-256", x: exportedJwk.x, y: exportedJwk.y, ext: true, key_ops: ["verify"], kid: "origin-p256-key-1", alg: "ES256", use: "sig" }],
-};
-// signMessage(ctx.privateKey, ctx.kid, method, path, rawBody) computes RFC 9530 digest &amp; RFC 9421 signature:
-const contentDigest = `sha-256=:${bytesToBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", encode(rawBody))))}:`;
-const sigParams = `("@method" "@path" "content-digest");created=${created};keyid="${kid}";alg="ecdsa-p256-sha256"`;
-const signatureBase = [`"@method": ${method}`, `"@path": ${path}`, `"content-digest": ${contentDigest}`, `"@signature-params": ${sigParams}`].join("\n");
-const sigBuf = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, privateKey, encode(signatureBase));
-// buildSignedJsonResponse() returns Content-Digest, Signature-Input: sig1=${sigParams},
-// Signature: sig1=:${bytesToBase64(new Uint8Array(sigBuf))}:, X-Signature-Key-Jwk, X-Key-Directory, Access-Control-Expose-Headers
-
-// 3. Browser Bootstrap &amp; crypto.subtle.verify() Tamper Check (public/app.js + public/lib/verifier.js)
-const res = await fetch(`/api/articles/${id}`, { cache: "no-store" });
-state.originalBody = await res.text();
-document.getElementById("payload-editor").value = state.originalBody;
-// runVerification() checks edited textarea bytes against signed Content-Digest &amp; Signature-Base:
-const expectedDigest = await computeContentDigest(document.getElementById("payload-editor").value);
-const key = await crypto.subtle.importKey("jwk", state.publicKeyJwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
-const signatureMatches = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, sigBytes, encode(signatureBase));
-const valid = expectedDigest === state.contentDigest.trim() &amp;&amp; signatureMatches;
-document.getElementById("verdict-badge").textContent = valid ? "VERIFIED: ORIGIN AUTHENTIC" : "FAILED: BYTES TAMPERED";</code></pre>
-      </details>
-      <details class="blueprint-details">
-        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
-        <pre class="code-view blueprint-code" tabindex="0"><code>// src/rfc9421.ts + src/worker.ts — sign @method, @path, and content-digest with ECDSA P-256
-const contentDigest = await computeContentDigest(bodyText); // sha-256=:&lt;base64&gt;:
-const sigParams = buildSignatureParams(["@method", "@path", "content-digest"], created, keyId);
-const signatureBase = buildSignatureBase(
-  [["@method", "GET"], ["@path", path], ["content-digest", contentDigest]],
-  sigParams,
+        <summary>Complete Origin Signer &amp; Browser Verifier Wiring (src/rfc9421.ts + src/worker.ts + public/lib/verifier.js)</summary>
+        <p class="blueprint-setup-note">
+          Matches the active Worker signing pipeline and browser verification code: whole-body SHA-256 digest plus
+          signed canonical paragraph hashes in <code>X-Block-Digests</code>.
+        </p>
+        <pre class="code-view blueprint-code" tabindex="0"><code data-lang="js">// 1. Origin Edge Signer (src/rfc9421.ts + src/worker.ts)
+const blockDigests = await computeCanonicalBlockDigests(article.paragraphs);
+const signed = await signMessage(
+  ctx.privateKey,
+  ctx.kid,
+  "GET",
+  "/api/articles/hypermedia",
+  rawBody,
+  Math.floor(Date.now() / 1000),
+  [["x-block-digests", blockDigests]],
 );
-const sigBuf = await crypto.subtle.sign(
+// Emits Content-Digest, X-Block-Digests, Signature-Input, Signature
+// plus Access-Control-Expose-Headers so cross-origin browsers can verify.
+
+// 2. Browser Verifier (public/lib/verifier.js)
+const expectedDigest = await computeContentDigest(editedBody);
+const signatureMatches = await crypto.subtle.verify(
   { name: "ECDSA", hash: "SHA-256" },
-  privateKey,
+  importedPublicKey,
+  sigBytes,
   new TextEncoder().encode(signatureBase),
 );
-// Response headers: Content-Digest, Signature-Input: sig1=..., Signature: sig1=:...:, Access-Control-Expose-Headers</code></pre>
+const blocks = await verifyCanonicalBlocks(editedBody, xBlockDigestsHeader);
+// Whole-body check fails on CDN whitespace rewrites; canonical block digests still verify
+// when quoted paragraph text is intact, and fail immediately on a 1-word quote edit.</code></pre>
       </details>
+
       <div class="blueprint-shifts">
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">What disappears</span>
-          <p>Unverifiable plaintext excerpts and copy-pasted quotes that cannot be checked against the publisher's HTTP response bytes.</p>
+          <p>Unverifiable copy-pasted quotes that cannot be checked against publisher origin bytes or public keys.</p>
         </div>
         <div class="blueprint-shift-card">
           <span class="blueprint-shift-label">What becomes explicit</span>
-          <p>Canonical <code>@signature-base</code> covered components (<code>@method</code>, <code>@path</code>, <code>content-digest</code>), key discovery at <code>/.well-known/http-message-signatures-directory</code>, and CORS <code>Access-Control-Expose-Headers</code> so browser scripts can inspect signature headers.</p>
+          <p>Covered components in <code>@signature-params</code> (<code>@method</code>, <code>@path</code>, <code>content-digest</code>, <code>x-block-digests</code>), key discovery at <code>/.well-known/http-message-signatures-directory</code>, and CORS header exposure.</p>
         </div>
         <div class="blueprint-shift-card">
-          <span class="blueprint-shift-label">Platform gaps remaining</span>
-          <p>Origins rarely emit RFC 9421 signatures or expose signature headers over CORS by default, and verifying selective sub-excerpts within large HTML responses requires signed canonical spans or byte-range digests.</p>
+          <span class="blueprint-shift-label">Platform constraints</span>
+          <p>Whole-body byte digests break under CDN HTML minification or ad wrappers; durable citation provenance requires signing canonical block spans alongside full responses.</p>
         </div>
       </div>
     </section>
-    <div id="live-demo" class="live-demo-anchor" tabindex="-1"></div>
-
-    <div class="guide-band">
-      <div class="panel" style="margin-bottom:0">
-        <h2>How This Works &amp; 3 Things To Try</h2>
-        <p class="lead">Every <code>GET /api/articles/:id</code> response includes HTTP <code>Content-Digest</code>, <code>Signature-Input</code>, and <code>Signature</code> headers alongside <code>/.well-known/http-message-signatures-directory</code>.</p>
-        <ol class="experiments-list">
-          <li><strong>Verify an origin quote:</strong> Load any article below. The browser reconstructs the canonical RFC 9421 <code>Signature-Base</code> and verifies it with <code>crypto.subtle.verify()</code>.</li>
-          <li><strong>Simulate hallucinated/tampered summary edits:</strong> Edit one word or number inside the <em>Response Payload Verifier</em> textarea and click <em>Re-Verify Current Bytes</em>—watch both SHA-256 digest and ECDSA verification fail while the word diff highlights the change.</li>
-          <li><strong>Sign your own excerpt live:</strong> Enter any custom sentence into <em>Origin Custom Signer</em> (`POST /api/sign-custom`) and inspect the newly minted RFC 9421 headers.</li>
-        </ol>
-      </div>
-
-      <div class="panel" style="margin-bottom:0">
-        <h2>RFC 9421 Sign-and-Verify Pipeline</h2>
-        <div class="diagram-wrap">
-          <svg viewBox="0 0 560 165" width="100%" aria-label="RFC 9421 pipeline diagram">
-            <rect x="10" y="20" width="160" height="122" rx="6" fill="#ffffff" stroke="#cfc8b8" />
-            <text x="90" y="44" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#161614">Origin Edge Worker</text>
-            <text x="90" y="66" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#57534e">1. SHA-256 body bytes</text>
-            <text x="90" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#57534e">2. Build Signature-Base</text>
-            <text x="90" y="102" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">3. Sign ECDSA P-256</text>
-
-            <line x1="172" y1="81" x2="210" y2="81" stroke="#78716c" stroke-width="1.5" />
-
-            <rect x="212" y="20" width="144" height="122" rx="6" fill="#eff6ff" stroke="#1d4ed8" />
-            <text x="284" y="44" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#1e3a8a">HTTP Wire Headers</text>
-            <text x="284" y="68" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">Content-Digest</text>
-            <text x="284" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">Signature-Input</text>
-            <text x="284" y="108" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#1d4ed8">Signature</text>
-
-            <line x1="358" y1="81" x2="396" y2="81" stroke="#78716c" stroke-width="1.5" />
-
-            <rect id="diag-verify-box" x="398" y="20" width="152" height="122" rx="6" fill="#dcfce7" stroke="#15803d" />
-            <text x="474" y="44" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#14532d">Client Browser</text>
-            <text x="474" y="68" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#15803d">Fetch JWK directory</text>
-            <text x="474" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#15803d">crypto.subtle.verify</text>
-            <text id="diag-status-txt" x="474" y="114" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700" fill="#15803d">READY</text>
-          </svg>
-        </div>
-      </div>
-    </div>
-
-    <div class="workspace-split">
-      <div>
-        <div class="panel">
-          <h2>1. Fetch Signed Origin Document</h2>
-          <div class="controls">
-            <label for="article-select"><strong>Article:</strong></label>
-            <select id="article-select">
-              <option value="hypermedia">Four-Direction Hypermedia (/api/articles/hypermedia)</option>
-              <option value="sandbox">Browser Execution Sandbox (/api/articles/sandbox)</option>
-              <option value="web-islands">Composable Web Islands (/api/articles/web-islands)</option>
-            </select>
-            <button type="button" id="btn-fetch-article" class="action">Fetch &amp; Verify Origin Bytes</button>
-          </div>
-          <div id="cited-fragments"></div>
-        </div>
-
-        <div class="panel">
-          <h2>2. Tamper Test &amp; Re-Verify Payload</h2>
-          <p class="lead">Modify any character below to simulate quote alteration during intermediate synthesis or caching.</p>
-          <textarea id="payload-editor" rows="10"></textarea>
-          <div class="controls" style="margin-top:10px">
-            <button type="button" id="btn-reverify" class="action">Re-Verify Current Bytes</button>
-            <button type="button" id="btn-mutate" class="secondary">Tamper 1 Word Automatically</button>
-            <button type="button" id="btn-restore" class="secondary">Restore Signed Bytes</button>
-            <span id="verdict-badge" class="badge badge-ok">Awaiting fetch</span>
-          </div>
-          <div id="verdict-detail" class="lead"></div>
-          <h3>Origin vs. Current Word Diff</h3>
-          <div id="diff-output" class="diff-box">Load an article to inspect byte verification diff.</div>
-        </div>
-
-        <div class="panel">
-          <h2>3. Sign Custom Text at Edge (<code>POST /api/sign-custom</code>)</h2>
-          <div class="controls">
-            <input type="text" id="custom-claim-input" style="flex:1;min-width:240px" value="Quoted excerpts carry SHA-256 + ECDSA P-256 origin proof.">
-            <button type="button" id="btn-sign-custom" class="action">Sign via Edge Worker</button>
-          </div>
-        </div>
-      </div>
-
-      <aside class="inspector-pane" aria-label="RFC 9421 headers and signature base">
-        <h2>RFC 9421 Wire &amp; Signature-Base</h2>
-        <p class="inspector-sub">Live HTTP headers read via <code>res.headers</code> and canonical multi-line Signature-Base string. <a style="color:#93c5fd" href="https://github.com/PaulKinlan/signed-web-citations/blob/main/src/rfc9421.ts" target="_blank" rel="noopener">View src/rfc9421.ts</a></p>
-
-        <details class="wire-section" name="wire-rfc" open>
-          <summary>1. Live Signed HTTP Response Headers</summary>
-          <pre id="wire-headers-pre" class="code-view">Fetch an article or custom claim...</pre>
-        </details>
-
-        <details class="wire-section" name="wire-rfc">
-          <summary>2. Canonical RFC 9421 @signature-base</summary>
-          <pre id="wire-sigbase-pre" class="code-view"></pre>
-        </details>
-
-        <details class="wire-section" name="wire-rfc">
-          <summary>3. Browser Verification Code (verifier.js)</summary>
-          <pre id="wire-code-pre" class="code-view"></pre>
-        </details>
-      </aside>
-    </div>
-
   </main>
 
   <footer>
     Follows IETF RFC 9421 HTTP Message Signatures and RFC 9530 Digest Fields using native WebCrypto (<code>crypto.subtle</code>).
   </footer>
-
-  <script type="module" src="/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,19 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/styles.css
+  Cache-Control: no-cache
+
+/app.js
+  Cache-Control: no-cache
+
+/lib/*
+  Cache-Control: no-cache
