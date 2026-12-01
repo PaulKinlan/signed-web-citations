@@ -31,6 +31,23 @@
   </header>
 
   <main>
+    <section class="why-callout" aria-label="Why this lab exists and what it is useful for">
+      <div class="why-callout-grid">
+        <div class="why-callout-item">
+          <span class="why-label">Why this exists</span>
+          <p>When an application summarizes or quotes an article, readers have no cryptographic proof that the excerpt came unaltered from the publisher's origin at that point in time.</p>
+        </div>
+        <div class="why-callout-item">
+          <span class="why-label">What it is good for</span>
+          <p>Verifying end-to-end RFC 9530 <code>Content-Digest</code> and RFC 9421 HTTP Message Signatures directly in the browser using native <code>crypto.subtle.verify()</code>.</p>
+        </div>
+        <div class="why-callout-item">
+          <span class="why-label">What to try first</span>
+          <p>Click <strong>Fetch &amp; Verify Origin Bytes</strong> to verify an authentic signed quote first, then alter a single word in the <strong>Tamper Test &amp; Re-Verify Payload</strong> editor (or click <strong>Tamper 1 Word Automatically</strong>) and click <strong>Re-Verify Current Bytes</strong> to watch native WebCrypto signature verification reject it.</p>
+        </div>
+      </div>
+    </section>
+
     <div class="guide-band">
       <div class="panel" style="margin-bottom:0">
         <h2>How This Works &amp; 3 Things To Try</h2>
