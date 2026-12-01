@@ -149,6 +149,77 @@
         </details>
       </aside>
     </div>
+
+    <section class="dev-blueprint" aria-label="Developer code and future of web development blueprint">
+      <div class="blueprint-header">
+        <span class="blueprint-eyebrow">Developer Code &amp; Future of Web Development</span>
+        <h2>What You Actually Write With This Pattern</h2>
+        <p class="blueprint-intro">Attach RFC 9530 <code>Content-Digest</code> and RFC 9421 ECDSA P-256 <code>Signature</code> headers at the origin Worker (<code>src/rfc9421.ts</code>), publish public verification keys at <code>/.well-known/http-message-signatures-directory</code>, and verify quoted bytes client-side with <code>crypto.subtle.verify()</code>.</p>
+      </div>
+      <div class="blueprint-compare">
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-today">Today's pattern (the friction)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// Unverified quote card: no cryptographic binding to origin response bytes
+const citation = {
+  quote: "Effective isolation requires an opaque null origin.",
+  sourceUrl: "https://aifoc.us/the-browser-is-the-sandbox/#:~:text=opaque",
+};
+
+// Any cache, proxy, or summarization step can alter words without detection
+cardQuoteEl.textContent = citation.quote;
+cardLinkEl.href = citation.sourceUrl;</code></pre>
+        </div>
+        <div class="blueprint-col">
+          <span class="blueprint-col-label blueprint-label-future">With this pattern (what you author)</span>
+          <pre class="code-view blueprint-code" tabindex="0"><code>// public/lib/verifier.js — fetch origin bytes + key directory and verify SHA-256 + ECDSA P-256
+const [res, dir] = await Promise.all([
+  fetch("/api/articles/sandbox", { cache: "no-store" }),
+  fetch("/.well-known/http-message-signatures-directory").then((r) =&gt; r.json()),
+]);
+const rawBodyText = await res.text();
+const report = await verifySignedResponse({
+  publicKeyJwk: dir.keys[0],
+  method: "GET",
+  path: "/api/articles/sandbox",
+  rawBodyText,
+  contentDigestHeader: res.headers.get("Content-Digest"),
+  signatureInputHeader: res.headers.get("Signature-Input"),
+  signatureHeader: res.headers.get("Signature"),
+});
+// report.valid === true only when SHA-256 Content-Digest and ECDSA Signature-Base match</code></pre>
+        </div>
+      </div>
+      <details class="blueprint-details" open>
+        <summary>Core Plumbing Required Today (Browser + Edge / Protocol Contract)</summary>
+        <pre class="code-view blueprint-code" tabindex="0"><code>// src/rfc9421.ts + src/worker.ts — sign @method, @path, and content-digest with ECDSA P-256
+const contentDigest = await computeContentDigest(bodyText); // sha-256=:&lt;base64&gt;:
+const sigParams = buildSignatureParams(["@method", "@path", "content-digest"], created, keyId);
+const signatureBase = buildSignatureBase(
+  [["@method", "GET"], ["@path", path], ["content-digest", contentDigest]],
+  sigParams,
+);
+const sigBuf = await crypto.subtle.sign(
+  { name: "ECDSA", hash: "SHA-256" },
+  privateKey,
+  new TextEncoder().encode(signatureBase),
+);
+// Response headers: Content-Digest, Signature-Input: sig1=..., Signature: sig1=:...:, Access-Control-Expose-Headers</code></pre>
+      </details>
+      <div class="blueprint-shifts">
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What disappears</span>
+          <p>Unverifiable plaintext excerpts and copy-pasted quotes that cannot be checked against the publisher's HTTP response bytes.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">What becomes explicit</span>
+          <p>Canonical <code>@signature-base</code> covered components (<code>@method</code>, <code>@path</code>, <code>content-digest</code>), key discovery at <code>/.well-known/http-message-signatures-directory</code>, and CORS <code>Access-Control-Expose-Headers</code> so browser scripts can inspect signature headers.</p>
+        </div>
+        <div class="blueprint-shift-card">
+          <span class="blueprint-shift-label">Platform gaps remaining</span>
+          <p>Origins rarely emit RFC 9421 signatures or expose signature headers over CORS by default, and verifying selective sub-excerpts within large HTML responses requires signed canonical spans or byte-range digests.</p>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
