@@ -94,6 +94,7 @@ function createMockEnv(sharedSql = createMockSqlStorage()) {
           u.pathname === "/app.js" ||
           u.pathname === "/lib/rfc9421.js" ||
           u.pathname === "/lib/verifier.js" ||
+          u.pathname === "/lib/flow.js" ||
           u.pathname === "/lib/syntax-highlight.js"
         ) {
           return new Response("export {};", {
@@ -369,6 +370,7 @@ test("Worker handles custom HTML signing, 404/405/413 errors, and static CSP/no-
     "/app.js",
     "/lib/rfc9421.js",
     "/lib/verifier.js",
+    "/lib/flow.js",
     "/lib/syntax-highlight.js",
   ]) {
     const res = await worker.fetch(new Request(`https://example.workers.dev${assetPath}`), mockEnv);

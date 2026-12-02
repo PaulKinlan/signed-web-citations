@@ -81,21 +81,260 @@
 
     <div id="live-demo" class="live-demo-anchor" tabindex="-1"></div>
 
-    <section class="panel quick-bar" aria-label="One-click verification and attack experiments">
-      <div class="quick-bar-head">
-        <span class="quick-bar-label">Try 6 Live Verification &amp; Tamper Tests</span>
-        <span id="scenario-pill" class="pill">Authentic Origin Response</span>
+    <section id="flow-chart" class="panel flow-section" aria-labelledby="flow-title">
+      <div class="flow-head">
+        <span class="flow-kicker">End-to-end verification flow</span>
+        <h2 id="flow-title">How the publisher signs a page, and how your browser checks it gate by gate</h2>
+        <p class="lead">
+          Run any test below. The chart highlights the exact path the browser verifier took:
+          <span class="flow-key flow-key-pass">green = passed</span>
+          <span class="flow-key flow-key-warn">amber = fallback</span>
+          <span class="flow-key flow-key-fail">red = caught</span>
+          <span class="flow-key flow-key-skipped">grey = skipped</span>.
+          Select any stage, gate, or verdict to inspect the live values it used.
+        </p>
+        <ol class="flow-stepper" aria-label="The four stages of the flow">
+          <li><span class="flow-stepper-num">1</span>Publisher origin signs</li>
+          <li><span class="flow-stepper-num">2</span>Untrusted intermediary forwards</li>
+          <li><span class="flow-stepper-num">3</span>Browser runs 3 gates</li>
+          <li><span class="flow-stepper-num">4</span>Verdict</li>
+        </ol>
       </div>
-      <div class="controls quick-controls">
-        <button type="button" id="quick-authentic" class="action">1. Verify Authentic</button>
-        <button type="button" id="quick-tamper" class="secondary">2. Tamper 1 Word (Body Hash Fail)</button>
-        <button type="button" id="quick-cdn" class="secondary">3. Inject CDN Ad Wrapper</button>
-        <button type="button" id="quick-rogue-key" class="danger-btn">4. Attack: Rogue Key</button>
-        <button type="button" id="quick-bad-sig" class="danger-btn">5. Attack: Corrupted Sig</button>
-        <button type="button" id="quick-wrong-path" class="danger-btn">6. Attack: Wrong URL Path</button>
+
+      <div class="flow-run quick-bar" role="group" aria-label="One-click verification and attack experiments">
+        <div class="quick-bar-head">
+          <span class="quick-bar-label">Try 6 live verification &amp; tamper tests</span>
+          <span id="scenario-pill" class="pill">Authentic Origin Response</span>
+        </div>
+        <div class="controls quick-controls">
+          <button type="button" id="quick-authentic" class="action">1. Verify Authentic</button>
+          <button type="button" id="quick-tamper" class="secondary">2. Tamper 1 Word</button>
+          <button type="button" id="quick-cdn" class="secondary">3. Inject CDN Ad Wrapper</button>
+          <button type="button" id="quick-rogue-key" class="danger-btn">4. Attack: Rogue Key</button>
+          <button type="button" id="quick-bad-sig" class="danger-btn">5. Attack: Corrupted Sig</button>
+          <button type="button" id="quick-wrong-path" class="danger-btn">6. Attack: Wrong URL Path</button>
+        </div>
+        <p id="attack-note" class="attack-note" role="status" aria-live="polite">
+          Fetching signed HTML article and publisher Ed25519 key from /.well-known/http-message-signatures-directory...
+        </p>
       </div>
-      <p id="attack-note" class="attack-note" role="status" aria-live="polite">
-        Fetching signed HTML article and publisher Ed25519 key from /.well-known/http-message-signatures-directory...
+
+      <div class="flow-chart">
+        <div class="flow-top">
+          <button type="button" class="flow-node flow-stage flow-stage-origin is-idle" data-flow-node="origin" aria-pressed="false" aria-controls="flow-inspector">
+            <span class="flow-node-head">
+              <span class="flow-tag">Stage 1 &middot; Publisher origin</span>
+              <span class="flow-pill" data-flow-pill>WAITING</span>
+            </span>
+            <span class="flow-node-title"><code>SigningKeyStore</code> Durable Object + Worker</span>
+            <span class="flow-list">
+              <span class="flow-li">Persistent Ed25519 private key in Durable Object SQLite. Only the public JWK is published, at <code>/.well-known/http-message-signatures-directory</code> (deterministic RFC 7638 <code>kid</code>).</span>
+              <span class="flow-li">Renders HTML with <code>data-citation-block</code> paragraphs.</span>
+              <span class="flow-li">Hashes the full body (<code>Content-Digest: sha-256=…</code>) and each paragraph (<code>X-Block-Digests</code>).</span>
+              <span class="flow-li">Signs <code>@status</code>, <code>@method;req</code>, <code>@path;req</code>, <code>content-digest</code>, <code>x-block-digests</code> &rarr; <code>Signature</code> + <code>Signature-Input</code>.</span>
+            </span>
+          </button>
+
+          <div class="flow-conn flow-conn-main" data-flow-edge="e-origin-transit" aria-hidden="true">
+            <span class="flow-edge">HTTP response</span>
+            <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+
+          <button type="button" class="flow-node flow-stage flow-stage-transit is-idle" data-flow-node="transit" aria-pressed="false" aria-controls="flow-inspector">
+            <span class="flow-node-head">
+              <span class="flow-tag">Stage 2 &middot; Untrusted intermediary</span>
+              <span class="flow-pill" data-flow-pill>WAITING</span>
+            </span>
+            <span class="flow-node-title">CDN / AI summary / proxy</span>
+            <span class="flow-node-text">Forwards the HTML, the signature headers, and a <code>#:~:text=</code> quote link. What can go wrong in transit:</span>
+            <span class="flow-threats">
+              <span class="flow-threat" data-threat="tamper">(a) 1-word edit</span>
+              <span class="flow-threat" data-threat="cdn-rewrite">(b) CDN wrapper injection</span>
+              <span class="flow-threat" data-threat="rogue-key">(c) Rogue-key swap</span>
+              <span class="flow-threat" data-threat="bad-signature">(d) Corrupted signature</span>
+              <span class="flow-threat" data-threat="wrong-path">(e) Wrong URL path replay</span>
+              <span class="flow-threat" data-threat="manual">Manual HTML edit</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="flow-conn flow-conn-main flow-conn-entry" data-flow-edge="e-transit-gate1" aria-hidden="true">
+          <span class="flow-edge">Arrives at the reader's browser</span>
+          <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </div>
+
+        <div class="flow-tree" role="group" aria-labelledby="flow-tree-label">
+          <div id="flow-tree-label" class="flow-tree-label">
+            <span>Stage 3 &middot; Reader browser: 3 sequential verification gates</span>
+            <span class="flow-tree-label-end">&rarr; Stage 4 &middot; Verdict</span>
+          </div>
+
+          <div class="flow-grid">
+            <button type="button" class="flow-node flow-gate flow-a-g1 is-idle" data-flow-node="gate1" aria-pressed="false" aria-controls="flow-inspector">
+              <span class="flow-node-head">
+                <span class="flow-tag">Gate 1</span>
+                <span class="flow-pill" data-flow-pill>WAITING</span>
+              </span>
+              <span class="flow-node-title">Trust anchor</span>
+              <code class="flow-mech">/.well-known lookup</code>
+              <span class="flow-node-text">Fetches the publisher JWK directly from <code>/.well-known/http-message-signatures-directory</code>, never from the response.</span>
+              <span class="flow-question"><span class="flow-diamond" aria-hidden="true"></span>Matching <code>kid</code> found?</span>
+              <span class="flow-routes"><span class="flow-route-yes">YES &rarr; Gate 2</span> <span class="flow-route-no">NO &rarr; Rejected</span></span>
+            </button>
+
+            <div class="flow-branch flow-a-b1">
+              <div class="flow-conn flow-conn-branch" data-flow-edge="e-g1-no" aria-hidden="true">
+                <span class="flow-edge flow-edge-no">NO</span>
+                <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <button type="button" class="flow-node flow-out flow-out-fail is-idle" data-flow-node="out-rogue" aria-pressed="false" aria-controls="flow-inspector">
+                <span class="flow-node-head">
+                  <span class="flow-tag">Verdict</span>
+                  <span class="flow-pill" data-flow-pill>WAITING</span>
+                </span>
+                <span class="flow-out-title">REJECTED</span>
+                <span class="flow-node-text">Rogue / unknown key: not the publisher key from <code>/.well-known</code>.</span>
+              </button>
+            </div>
+
+            <div class="flow-conn flow-conn-main flow-a-c12" data-flow-edge="e-g1-yes" aria-hidden="true">
+              <span class="flow-edge flow-edge-yes">YES</span>
+              <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+
+            <button type="button" class="flow-node flow-gate flow-a-g2 is-idle" data-flow-node="gate2" aria-pressed="false" aria-controls="flow-inspector">
+              <span class="flow-node-head">
+                <span class="flow-tag">Gate 2</span>
+                <span class="flow-pill" data-flow-pill>WAITING</span>
+              </span>
+              <span class="flow-node-title">Origin signature</span>
+              <code class="flow-mech">Ed25519 + ;req</code>
+              <span class="flow-node-text">Rebuilds the canonical <code>@signature-base</code> binding <code>@path;req</code> and both digests, then calls <code>crypto.subtle.verify("Ed25519", …)</code>.</span>
+              <span class="flow-question"><span class="flow-diamond" aria-hidden="true"></span>Signature valid?</span>
+              <span class="flow-routes"><span class="flow-route-yes">YES &rarr; Gate 3</span> <span class="flow-route-no">NO &rarr; Rejected</span></span>
+            </button>
+
+            <div class="flow-branch flow-a-b2">
+              <div class="flow-conn flow-conn-branch" data-flow-edge="e-g2-no" aria-hidden="true">
+                <span class="flow-edge flow-edge-no">NO</span>
+                <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <button type="button" class="flow-node flow-out flow-out-fail is-idle" data-flow-node="out-sig" aria-pressed="false" aria-controls="flow-inspector">
+                <span class="flow-node-head">
+                  <span class="flow-tag">Verdict</span>
+                  <span class="flow-pill" data-flow-pill>WAITING</span>
+                </span>
+                <span class="flow-out-title">REJECTED</span>
+                <span class="flow-node-text">Corrupted signature or wrong URL path: <code>verify()</code> returned <code>false</code>.</span>
+              </button>
+            </div>
+
+            <div class="flow-conn flow-conn-main flow-a-c23" data-flow-edge="e-g2-yes" aria-hidden="true">
+              <span class="flow-edge flow-edge-yes">YES</span>
+              <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+
+            <button type="button" class="flow-node flow-gate flow-a-g3a is-idle" data-flow-node="gate3a" aria-pressed="false" aria-controls="flow-inspector">
+              <span class="flow-node-head">
+                <span class="flow-tag">Gate 3A</span>
+                <span class="flow-pill" data-flow-pill>WAITING</span>
+              </span>
+              <span class="flow-node-title">Whole-body hash</span>
+              <code class="flow-mech">Content-Digest</code>
+              <span class="flow-node-text">Compares SHA-256 of the received HTML bytes with the signed header.</span>
+              <span class="flow-question"><span class="flow-diamond" aria-hidden="true"></span>Exact match?</span>
+              <span class="flow-routes"><span class="flow-route-yes">YES &rarr; Verified</span> <span class="flow-route-no">NO &rarr; Gate 3B</span></span>
+            </button>
+
+            <div class="flow-branch flow-a-b3a">
+              <div class="flow-conn flow-conn-branch" data-flow-edge="e-g3a-yes" aria-hidden="true">
+                <span class="flow-edge flow-edge-yes">YES</span>
+                <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <button type="button" class="flow-node flow-out flow-out-pass is-idle" data-flow-node="out-verified" aria-pressed="false" aria-controls="flow-inspector">
+                <span class="flow-node-head">
+                  <span class="flow-tag">Verdict</span>
+                  <span class="flow-pill" data-flow-pill>WAITING</span>
+                </span>
+                <span class="flow-out-title">VERIFIED AUTHENTIC</span>
+                <span class="flow-node-text">Full page + quotes match what the publisher signed.</span>
+              </button>
+            </div>
+
+            <div class="flow-conn flow-conn-main flow-a-c3a3b" data-flow-edge="e-g3a-no" aria-hidden="true">
+              <span class="flow-edge flow-edge-no">NO</span>
+              <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+
+            <button type="button" class="flow-node flow-gate flow-a-g3b is-idle" data-flow-node="gate3b" aria-pressed="false" aria-controls="flow-inspector">
+              <span class="flow-node-head">
+                <span class="flow-tag">Gate 3B</span>
+                <span class="flow-pill" data-flow-pill>WAITING</span>
+              </span>
+              <span class="flow-node-title">Paragraph block digests</span>
+              <code class="flow-mech">X-Block-Digests via DOMParser</code>
+              <span class="flow-node-text">Hashes each <code>&lt;p data-citation-block&gt;</code> separately.</span>
+              <span class="flow-question"><span class="flow-diamond" aria-hidden="true"></span>Quoted blocks intact?</span>
+              <span class="flow-routes"><span class="flow-route-yes">YES &rarr; Quote intact</span> <span class="flow-route-no">NO &rarr; Tampered</span></span>
+            </button>
+
+            <div class="flow-branch flow-a-b3by">
+              <div class="flow-conn flow-conn-branch" data-flow-edge="e-g3b-yes" aria-hidden="true">
+                <span class="flow-edge flow-edge-yes">YES</span>
+                <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <button type="button" class="flow-node flow-out flow-out-warn is-idle" data-flow-node="out-quote" aria-pressed="false" aria-controls="flow-inspector">
+                <span class="flow-node-head">
+                  <span class="flow-tag">Verdict</span>
+                  <span class="flow-pill" data-flow-pill>WAITING</span>
+                </span>
+                <span class="flow-out-title">QUOTE INTACT</span>
+                <span class="flow-node-text">CDN wrapper tolerated: page bytes changed, signed paragraphs did not.</span>
+              </button>
+            </div>
+
+            <div class="flow-branch flow-branch-side flow-a-b3bn">
+              <div class="flow-conn flow-conn-branch" data-flow-edge="e-g3b-no" aria-hidden="true">
+                <span class="flow-edge flow-edge-no">NO</span>
+                <svg class="flow-arrow flow-arrow-h" viewBox="0 0 40 16" width="40" height="16" fill="none" focusable="false"><path d="M2 8h34m0 0-6-5m6 5-6 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="flow-arrow flow-arrow-v" viewBox="0 0 16 40" width="16" height="40" fill="none" focusable="false"><path d="M8 2v34m0 0-5-6m5 6 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <button type="button" class="flow-node flow-out flow-out-fail is-idle" data-flow-node="out-tampered" aria-pressed="false" aria-controls="flow-inspector">
+                <span class="flow-node-head">
+                  <span class="flow-tag">Verdict</span>
+                  <span class="flow-pill" data-flow-pill>WAITING</span>
+                </span>
+                <span class="flow-out-title">TAMPERED QUOTE</span>
+                <span class="flow-node-text">A signed paragraph changed. See the word-level diff below.</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="flow-inspector" class="flow-inspector is-idle" role="region" aria-labelledby="flow-inspector-title" aria-live="polite">
+        <div class="flow-inspector-head">
+          <span class="flow-inspector-kicker">Inspector</span>
+          <span id="flow-inspector-title" class="flow-inspector-title">Select a stage, gate, or verdict</span>
+          <span id="flow-inspector-pill" class="flow-pill">WAITING</span>
+        </div>
+        <p id="flow-inspector-summary" class="flow-inspector-summary">Waiting for a signed article and the publisher key.</p>
+        <dl id="flow-inspector-rows" class="flow-inspector-rows"></dl>
+      </div>
+
+      <p class="flow-engine-note">
+        <strong>One shared verifier:</strong> the Worker (<code>src/worker.ts</code>) and the browser import the same ESM module,
+        <a href="https://github.com/PaulKinlan/signed-web-citations/blob/main/public/lib/rfc9421.js" target="_blank" rel="noopener noreferrer"><code>public/lib/rfc9421.js</code></a>,
+        for <code>;req</code> signature bases, RFC 7638 thumbprints, SHA-256 digests, and WebCrypto Ed25519. The gate logic that drives this chart lives in
+        <a href="https://github.com/PaulKinlan/signed-web-citations/blob/main/public/lib/flow.js" target="_blank" rel="noopener noreferrer"><code>public/lib/flow.js</code></a>.
       </p>
     </section>
 
@@ -207,88 +446,6 @@
         </details>
       </aside>
     </div>
-
-    <figure class="diagram-card" aria-labelledby="arch-title">
-      <div class="arch-head">
-        <span class="arch-kicker">Architecture</span>
-        <span id="arch-title" class="arch-heading">How origin signing and browser verification connect</span>
-      </div>
-
-      <div class="arch-origin-zone">
-        <div class="arch-zone-label">Persistent Publisher Key Authority &middot; Directory-Only Trust</div>
-        <div class="arch-flow">
-          <section class="arch-node arch-node-origin" aria-label="Origin Worker and Durable Object">
-            <span class="arch-node-tag">1. Publisher Edge</span>
-            <h3 class="arch-node-title">Worker + <code>SigningKeyStore</code> <code class="arch-inline-file">src/worker.ts</code></h3>
-            <code class="arch-code-pill">SQLite DO &rarr; persistent Ed25519 keypair</code>
-            <ol class="arch-steps">
-              <li>Render HTML with marked <code>data-citation-block</code> paragraphs</li>
-              <li>Hash full HTML (<code>Content-Digest</code>) + each block (<code>X-Block-Digests</code>)</li>
-              <li>Sign status, request method, URL path, and hashes with Ed25519</li>
-            </ol>
-          </section>
-
-          <div class="arch-connector" aria-hidden="true">
-            <span class="arch-edge-label">HTTP Wire</span>
-            <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
-              <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
-
-          <section class="arch-node arch-node-wire" aria-label="HTTP wire headers and key directory">
-            <span class="arch-node-tag">2. Signed Headers &amp; Key</span>
-            <h3 class="arch-node-title">RFC 9421 + Key Directory</h3>
-            <div class="arch-chip-row" aria-label="Signed response headers">
-              <span class="arch-chip arch-chip-wire">Content-Digest</span>
-              <span class="arch-chip arch-chip-wire">X-Block-Digests</span>
-              <span class="arch-chip arch-chip-wire">Signature-Input</span>
-              <span class="arch-chip arch-chip-wire">Signature</span>
-            </div>
-            <code class="arch-code-pill">GET /.well-known/http-message-signatures-directory</code>
-            <p class="arch-footnote">Serves the publisher's public JWK with an RFC 7638 key ID across every edge isolate.</p>
-          </section>
-
-          <div class="arch-connector" aria-hidden="true">
-            <span class="arch-edge-label">Verify</span>
-            <svg class="arch-arrow" viewBox="0 0 24 24" width="20" height="20" fill="none">
-              <path d="M12 4v14m0 0-5-5m5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
-
-          <div class="arch-outcomes" aria-label="Browser verification outcomes">
-            <section id="diag-verify-node" class="arch-node arch-node-allow" aria-label="Live browser verifier state">
-              <span id="diag-status-badge" class="arch-status arch-status-allow">READY</span>
-              <h3 class="arch-node-title">3. Browser Verifier <code class="arch-inline-file">public/lib/rfc9421.js</code></h3>
-              <code class="arch-code-pill arch-code-allow">crypto.subtle.verify("Ed25519", dirKey, sig, base)</code>
-              <p id="diag-status-summary" class="arch-note-ok">Parses HTML via <code>DOMParser</code> so intact quoted paragraphs still verify even if a CDN injects wrapper markup.</p>
-            </section>
-
-            <section class="arch-node arch-node-deny" aria-label="Rejected tamper and attack classes">
-              <span class="arch-status arch-status-deny">FAIL / REJECT</span>
-              <h3 class="arch-node-title">Caught Automatically</h3>
-              <ul class="arch-bullets">
-                <li>1-word edit &rarr; SHA-256 <code>Content-Digest</code> mismatch</li>
-                <li>Rogue Key / Bad Sig / Wrong Path &rarr; Ed25519 returns <code>false</code></li>
-              </ul>
-            </section>
-          </div>
-        </div>
-      </div>
-
-      <section class="arch-worker-bar" aria-label="Shared module architecture">
-        <div class="arch-worker-head">
-          <h3 class="arch-worker-title">Single Shared RFC 9421 Engine <code class="arch-inline-file">public/lib/rfc9421.js</code></h3>
-          <span class="arch-worker-badge">Zero Parser Duplication</span>
-        </div>
-        <p class="arch-worker-desc">
-          Both the Cloudflare Worker and the browser import the exact same ESM module for <code>;req</code> signature base construction, RFC 7638 key thumbprints, SHA-256 hashing, and WebCrypto Ed25519 verification.
-        </p>
-      </section>
-
-      <figcaption>
-        The Ed25519 private key stays inside the SQLite-backed <code>SigningKeyStore</code> Durable Object; browsers verify every signed HTML response strictly against <code>/.well-known/http-message-signatures-directory</code>.
-      </figcaption>
-    </figure>
 
     <section id="developer-code" class="dev-blueprint" aria-label="How this lab is set up">
       <div class="blueprint-header">

@@ -5,10 +5,12 @@ import {
   diffWords,
   extractCanonicalBlocks,
   extractKeyIdFromSignatureInput,
+  parseCoveredComponents,
   verifyCanonicalBlocks,
   verifySignedResponse,
 } from "/lib/verifier.js";
 import { highlightElement } from "/lib/syntax-highlight.js";
+import { FLOW_NODE_IDS, computeFlowPath, describeFlowNode } from "/lib/flow.js";
 
 /**
  * @typedef {JsonWebKey & { kid?: string }} DirectoryJwk
@@ -307,11 +309,168 @@ function setScenarioStatus(modeLabel, noteText, tone) {
   noteEl.className = `attack-note ${tone === "ok" ? "is-ok" : tone === "warn" ? "is-warn" : "is-attack"}`;
 }
 
+/**
+ * Live state for the end-to-end flow chart.
+ * @type {{
+ *   path: import("/lib/flow.js").FlowPath,
+ *   snapshot: import("/lib/flow.js").FlowSnapshot | null,
+ *   selected: string,
+ * }}
+ */
+const flowRuntime = {
+  path: computeFlowPath({
+    loaded: false,
+    transit: "none",
+    signatureKeyId: null,
+    directoryKid: null,
+    activeKid: null,
+    signatureMatches: false,
+    digestMatches: false,
+    blocksAvailable: false,
+    blocksAllMatch: false,
+  }),
+  snapshot: null,
+  selected: "origin",
+};
+
+const FLOW_TONE_CLASSES = ["is-idle", "is-pass", "is-warn", "is-fail", "is-skipped"];
+
+/**
+ * Maps the active scenario (or a manual edit) to the Stage 2 in-transit change.
+ * @param {string} editedBody
+ * @returns {import("/lib/flow.js").TransitModification}
+ */
+function currentTransitModification(editedBody) {
+  if (state.attackMode !== "authentic") return state.attackMode;
+  return editedBody !== state.originalBody ? "manual" : "none";
+}
+
+/**
+ * Builds a flow snapshot from the latest verification reports and repaints the chart.
+ * @param {string} editedBody
+ * @param {Awaited<ReturnType<typeof verifySignedResponse>> | null} report
+ * @param {Awaited<ReturnType<typeof verifyCanonicalBlocks>> | null} blockReport
+ */
+function renderFlowFromReports(editedBody, report, blockReport) {
+  const transit = currentTransitModification(editedBody);
+  const signatureKeyId = extractKeyIdFromSignatureInput(state.signatureInput);
+  const directoryKid = state.directoryKeyJwk?.kid || null;
+  const activeKid = state.activeKeyJwk?.kid || null;
+  const sigParams = state.signatureInput.replace(/^sig1=/, "");
+  const firstFragment = extractCanonicalBlocks(editedBody).blocks.find((b) => b.textFragment)?.textFragment || null;
+
+  /** @type {import("/lib/flow.js").FlowSnapshot} */
+  const snapshot = {
+    scenarioLabel: byId("scenario-pill").textContent || state.scenarioName,
+    transit,
+    method: state.method,
+    signedPath: state.path,
+    activePath: state.activePath,
+    status: state.status,
+    signatureKeyId,
+    directoryKid,
+    activeKid,
+    keySourceLabel: byId("key-source-note").textContent || state.keySourceLabel,
+    coveredComponents: sigParams ? parseCoveredComponents(sigParams) : [],
+    contentDigestHeader: state.contentDigest,
+    computedDigest: report?.expectedDigest || "",
+    signature: state.activeSignature,
+    originalSignature: state.signature,
+    bodyLength: editedBody.length,
+    originalBodyLength: state.originalBody.length,
+    blocksAvailable: Boolean(blockReport?.available),
+    blocks: (blockReport?.blocks || []).map((b) => ({ id: b.id, matches: b.matches })),
+    textFragment: firstFragment,
+    signatureMatches: Boolean(report?.signatureMatches),
+    digestMatches: Boolean(report?.digestMatches),
+  };
+
+  const path = computeFlowPath({
+    loaded: Boolean(state.originalBody),
+    transit,
+    signatureKeyId,
+    directoryKid,
+    activeKid,
+    signatureMatches: snapshot.signatureMatches,
+    digestMatches: snapshot.digestMatches,
+    blocksAvailable: snapshot.blocksAvailable,
+    blocksAllMatch: Boolean(blockReport?.allMatch),
+  });
+
+  flowRuntime.snapshot = snapshot;
+  flowRuntime.path = path;
+  // Each new run focuses the inspector on the gate that decided the verdict.
+  if (path.decidingNode) flowRuntime.selected = path.decidingNode;
+  renderFlow();
+}
+
+/**
+ * @param {HTMLElement} node
+ * @param {string} tone
+ */
+function setToneClass(node, tone) {
+  node.classList.remove(...FLOW_TONE_CLASSES);
+  node.classList.add(`is-${tone}`);
+}
+
+function renderFlow() {
+  const { path, snapshot } = flowRuntime;
+  const nodes = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-flow-node]"));
+  nodes.forEach((node) => {
+    const id = node.dataset.flowNode || "";
+    const nodeState = path.nodes[id];
+    if (!nodeState) return;
+    setToneClass(node, nodeState.tone);
+    const isSelected = id === flowRuntime.selected;
+    node.classList.toggle("is-selected", isSelected);
+    node.setAttribute("aria-pressed", String(isSelected));
+    const pill = node.querySelector("[data-flow-pill]");
+    if (pill) pill.textContent = nodeState.pill;
+  });
+
+  const edges = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-flow-edge]"));
+  edges.forEach((edge) => {
+    setToneClass(edge, path.edges[edge.dataset.flowEdge || ""] || "idle");
+  });
+
+  const threats = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-threat]"));
+  threats.forEach((threat) => {
+    threat.classList.toggle("is-active", Boolean(snapshot) && threat.dataset.threat === snapshot?.transit);
+  });
+
+  renderFlowInspector();
+}
+
+function renderFlowInspector() {
+  const info = describeFlowNode(flowRuntime.selected, flowRuntime.snapshot, flowRuntime.path);
+  const panel = byId("flow-inspector");
+  setToneClass(panel, info.tone);
+  byId("flow-inspector-title").textContent = info.title;
+  byId("flow-inspector-pill").textContent = info.pill;
+  byId("flow-inspector-summary").textContent = info.summary;
+  const rows = byId("flow-inspector-rows");
+  clearNode(rows);
+  for (const [label, value] of info.rows) {
+    rows.appendChild(el("dt", {}, label));
+    rows.appendChild(el("dd", {}, el("code", {}, value)));
+  }
+}
+
+/**
+ * @param {string} nodeId
+ */
+function selectFlowNode(nodeId) {
+  if (!FLOW_NODE_IDS.includes(nodeId)) return;
+  flowRuntime.selected = nodeId;
+  renderFlow();
+}
+
 async function runVerification() {
   const editedBody = /** @type {HTMLTextAreaElement} */ (byId("payload-editor")).value;
   if (!state.activeKeyJwk) {
     byId("sig-verdict-badge").textContent = "NO DIRECTORY KEY";
     byId("sig-verdict-badge").className = "badge badge-danger";
+    renderFlowFromReports(editedBody, null, null);
     return;
   }
 
@@ -376,32 +535,6 @@ async function runVerification() {
     blockDetail.textContent = blockReport.reason;
   }
 
-  // Update responsive HTML/CSS architecture diagram live verification card
-  const diagNode = byId("diag-verify-node");
-  const diagBadge = byId("diag-status-badge");
-  const diagSummary = byId("diag-status-summary");
-  if (report.valid && blockReport.allMatch) {
-    diagNode.className = "arch-node arch-node-allow";
-    diagBadge.className = "arch-status arch-status-allow";
-    diagBadge.textContent = "VERIFIED";
-    diagSummary.textContent = "SHA-256 Content-Digest, DOMParser block digests, and Ed25519 crypto.subtle.verify() all passed.";
-  } else if (!report.signatureMatches) {
-    diagNode.className = "arch-node arch-node-deny";
-    diagBadge.className = "arch-status arch-status-deny";
-    diagBadge.textContent = "SIG FAILED (verify === false)";
-    diagSummary.textContent = "Asymmetric Ed25519 signature verification rejected the active key, signature bytes, or @path;req.";
-  } else if (blockReport.available && blockReport.allMatch) {
-    diagNode.className = "arch-node arch-node-warn";
-    diagBadge.className = "arch-status arch-status-warn";
-    diagBadge.textContent = "BLOCKS OK / BODY DIFF";
-    diagSummary.textContent = "HTML wrapper mutation broke Content-Digest, while Ed25519-signed DOM block digests survived.";
-  } else {
-    diagNode.className = "arch-node arch-node-deny";
-    diagBadge.className = "arch-status arch-status-deny";
-    diagBadge.textContent = "TAMPERED";
-    diagSummary.textContent = "Body bytes and canonical DOM citation blocks failed SHA-256 verification.";
-  }
-
   // Scenario status banner
   if (state.attackMode === "authentic" && report.valid) {
     setScenarioStatus(
@@ -433,6 +566,12 @@ async function runVerification() {
       `Replayed signed response under forged "@path";req (${state.activePath}): Content-Digest is ${report.digestMatches ? "true" : "false"}, crypto.subtle.verify() === ${report.signatureMatches}.`,
       "attack",
     );
+  } else if (!report.valid && report.signatureMatches && blockReport.available && blockReport.allMatch) {
+    setScenarioStatus(
+      "HTML Edited Outside Signed Paragraphs",
+      "Whole-body Content-Digest no longer matches, while every signed DOM paragraph block still verifies (Gate 3B fallback).",
+      "warn",
+    );
   } else if (!report.valid) {
     setScenarioStatus(
       "Tampered Quote Body",
@@ -441,6 +580,7 @@ async function runVerification() {
     );
   }
 
+  renderFlowFromReports(editedBody, report, blockReport);
   renderWireInspector();
   highlightElement(byId("wire-sigbase-pre"), report.signatureBase, "wire");
   renderFragmentCitations(editedBody, blockReport, report.signatureMatches);
@@ -602,6 +742,24 @@ function wireEvents() {
     void runVerification();
   });
 
+  // Manual HTML edits re-run the gates (debounced) so the flow chart tracks every keystroke.
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let editTimer = null;
+  byId("payload-editor").addEventListener("input", () => {
+    if (editTimer !== null) clearTimeout(editTimer);
+    editTimer = setTimeout(() => {
+      editTimer = null;
+      void runVerification();
+    }, 250);
+  });
+
+  const flowNodes = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-flow-node]"));
+  flowNodes.forEach((node) => {
+    node.addEventListener("click", () => {
+      selectFlowNode(node.dataset.flowNode || "");
+    });
+  });
+
   byId("btn-mutate").addEventListener("click", () => {
     void runTamperWordAttack();
   });
@@ -669,4 +827,5 @@ async function initStaticHighlights() {
 initEmbedBridge();
 void initStaticHighlights();
 wireEvents();
+renderFlow();
 void fetchSelectedArticle();

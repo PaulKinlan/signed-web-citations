@@ -65,6 +65,7 @@ describe("CSP-safe syntax highlighter & static HTML hygiene", () => {
       "public/lib/syntax-highlight.js",
       "public/lib/rfc9421.js",
       "public/lib/verifier.js",
+      "public/lib/flow.js",
       "public/app.js",
     ];
     const jsSinkRe =
