@@ -12,9 +12,32 @@
       "head_sampling_rate": 1
     }
   },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SIGNING_KEY_STORE",
+        "class_name": "SigningKeyStore"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["SigningKeyStore"]
+    }
+  ],
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/index.html", "/styles.css", "/app.js", "/lib/*", "/api/*", "/.well-known/*"]
+    "run_worker_first": [
+      "/",
+      "/index.html",
+      "/styles.css",
+      "/app.js",
+      "/lib/*",
+      "/api/*",
+      "/articles/*",
+      "/.well-known/*"
+    ]
   }
 }

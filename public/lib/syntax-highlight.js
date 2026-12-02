@@ -251,7 +251,7 @@ function tokenizeJson(src) {
 }
 
 const WIRE_INLINE_PATTERN =
-  /(sha-256=:[A-Za-z0-9+/=]+:|sig1=:[A-Za-z0-9+/=]+:|"[^"]+"|\/(?:api|\.well-known)[^\s"'<>]*|\b(?:GET|POST|HEAD|OPTIONS|HTTP\/2|HTTP\/1\.1)\b|\b(?:200|204|VERIFIED)\b|\b(?:400|403|404|405|413|500|FAILED|TAMPERED)\b|\b(?:created|keyid|alg)=[^\s;)]+)/g;
+  /(sha-256=:[A-Za-z0-9+/=]+:|sig1=:[A-Za-z0-9+/=]+:|"[^"]+"|\/(?:api|articles|\.well-known)[^\s"'<>]*|\b(?:GET|POST|HEAD|OPTIONS|HTTP\/2|HTTP\/1\.1)\b|\b(?:200|204|VERIFIED)\b|\b(?:400|403|404|405|413|500|FAILED|TAMPERED)\b|\b(?:created|keyid|alg|tag)=[^\s;)]+|;req\b)/g;
 
 /**
  * @param {string} text
@@ -260,10 +260,11 @@ function classifyWireToken(text) {
   if (text.startsWith("sha-256=:") || text.startsWith("sig1=:")) return "str";
   if (text.startsWith('"') && text.endsWith('"')) return "str";
   if (text.startsWith("/")) return "str";
+  if (text === ";req") return "attr";
   if (text === "GET" || text === "POST" || text === "HEAD" || text === "OPTIONS") return "kw";
   if (text === "HTTP/2" || text === "HTTP/1.1") return "cm";
   if (text === "200" || text === "204" || text === "VERIFIED") return "ok";
-  if (/^(?:created|keyid|alg)=/.test(text)) return "attr";
+  if (/^(?:created|keyid|alg|tag)=/.test(text)) return "attr";
   return "deny";
 }
 
@@ -280,7 +281,7 @@ function tokenizeWire(src) {
     const line = lines[idx];
 
     let cursor = 0;
-    const sigBaseKey = line.match(/^("[@a-z0-9-]+")(:\s*)/);
+    const sigBaseKey = line.match(/^("[@a-z0-9-]+"(?:;[a-z0-9-]+(?:="[^"]*")?)*)(:\s*)/);
     if (sigBaseKey) {
       pushToken(tokens, "hdr", sigBaseKey[1]);
       pushToken(tokens, "plain", sigBaseKey[2]);
@@ -332,7 +333,7 @@ export function detectLanguage(source) {
   }
 
   if (
-    /^"@(?:method|path|signature-params)":/m.test(trimmed) ||
+    /^"@(?:status|method|path|signature-params)"(?:;req)?:/m.test(trimmed) ||
     /^(?:Content-Digest|Signature-Input|Signature|X-Block-Digests):/m.test(trimmed)
   ) {
     return "wire";
