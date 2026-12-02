@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VeriQuote — AI Research Brief with Origin-Verified Citations</title>
+  <meta name="description" content="An AI research brief whose quoted citations are checked in your browser against the publisher's Ed25519 key from /.well-known/http-message-signatures-directory.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/app/veriquote.css">
+  <script type="module" src="/app/veriquote.js"></script>
+</head>
+<body>
+  <header class="vq-topbar">
+    <div class="vq-topbar-inner">
+      <a class="vq-back" href="/">&larr; Protocol Explainer &amp; Flow Chart (/)</a>
+      <div class="vq-brand">
+        <span class="vq-logo" aria-hidden="true">VQ</span>
+        <span class="vq-brand-text">
+          <span class="vq-brand-name">VeriQuote</span>
+          <span class="vq-brand-tag">AI research brief with origin-verified citations</span>
+        </span>
+      </div>
+      <div class="vq-toggles" role="group" aria-label="Simulate what an untrusted intermediary could do">
+        <label class="vq-toggle vq-toggle-danger">
+          <input type="checkbox" id="toggle-rogue">
+          <span class="vq-toggle-track" aria-hidden="true"></span>
+          <span>Simulate Rogue Aggregator Edit</span>
+        </label>
+        <label class="vq-toggle vq-toggle-warn">
+          <input type="checkbox" id="toggle-cdn">
+          <span class="vq-toggle-track" aria-hidden="true"></span>
+          <span>Simulate CDN Ad Wrapper</span>
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="vq-main">
+    <div class="vq-query" role="search">
+      <svg class="vq-query-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span class="vq-query-text">Why do hypermedia links outlast opaque app APIs?</span>
+    </div>
+
+    <section class="vq-answer" aria-labelledby="answer-title">
+      <div class="vq-answer-head">
+        <h1 id="answer-title" class="vq-answer-title">Answer</h1>
+        <span id="key-pill" class="vq-key-pill" role="status" aria-live="polite">Loading publisher key…</span>
+      </div>
+      <p class="vq-answer-note">
+        The summary prose below is example model output and is not signed. Each bracketed quote is checked in your browser
+        against the publisher's signature before it gets a badge.
+      </p>
+      <div class="vq-answer-body">
+        <p>
+          A hyperlink is a public, author-declared address rather than a private contract between two services. Paul Kinlan
+          describes it as the defining primitive of the medium:
+          <q id="inline-1" class="vq-inline-quote" data-cite="1">at its purest essence the hyperlink is the thing that makes the web the web</q>
+          <a class="vq-marker" href="#cite-1" data-marker="1" aria-label="Citation 1">[1]</a>.
+        </p>
+        <p>
+          Because the author places links in the page itself, readers and tools can follow them without negotiating an API
+          key or SDK version. Kinlan notes that the web's link model is
+          <q id="inline-2b" class="vq-inline-quote" data-cite="2">fundamentally different</q>:
+          links are
+          <q id="inline-2" class="vq-inline-quote" data-cite="2">created by the author of a page</q>,
+          and readers follow those pre-defined paths
+          <a class="vq-marker" href="#cite-2" data-marker="2" aria-label="Citation 2">[2]</a>.
+        </p>
+        <p>
+          The same openness makes composition possible: any page can pull in live content from elsewhere, which Kinlan calls
+          the ability of
+          <q id="inline-3" class="vq-inline-quote" data-cite="3">integrating live content from nearly any other site</q>
+          <a class="vq-marker" href="#cite-3" data-marker="3" aria-label="Citation 3">[3]</a>.
+          Opaque app APIs change or close on the vendor's schedule; a published URL with a stable fragment keeps working.
+        </p>
+      </div>
+      <div class="vq-summary-bar" role="status" aria-live="polite">
+        <span id="summary-text">Verifying 3 citations…</span>
+        <button type="button" id="btn-reverify" class="vq-btn">Re-verify all</button>
+      </div>
+    </section>
+
+    <section class="vq-sources" aria-labelledby="sources-title">
+      <h2 id="sources-title" class="vq-sources-title">Sources</h2>
+      <ol id="citation-list" class="vq-citation-list"></ol>
+    </section>
+
+    <section class="vq-how" aria-labelledby="how-title">
+      <h2 id="how-title" class="vq-how-title">How each badge is earned</h2>
+      <ol class="vq-how-steps">
+        <li>Fetch the publisher's public Ed25519 key from <code>/.well-known/http-message-signatures-directory</code> and match its <code>kid</code>.</li>
+        <li>Rebuild the RFC 9421 signature base (<code>@status</code>, <code>@method;req</code>, <code>@path;req</code>, <code>content-digest</code>, <code>x-block-digests</code>) and run <code>crypto.subtle.verify("Ed25519", …)</code>.</li>
+        <li>Compare the whole-body <code>Content-Digest</code>; if a CDN changed the page, fall back to the cited paragraph's signed <code>X-Block-Digests</code> entry.</li>
+      </ol>
+      <p class="vq-how-link">
+        Step through the full decision tree on the <a href="/#flow-chart">protocol explainer flow chart</a>, or read the
+        <a href="https://github.com/PaulKinlan/signed-web-citations" target="_blank" rel="noopener noreferrer">source on GitHub</a>.
+      </p>
+    </section>
+  </main>
+
+  <footer class="vq-footer">
+    Quotes are fetched live from <code>/api/articles/:id</code> and verified locally with WebCrypto. Signing follows
+    <a href="https://www.rfc-editor.org/rfc/rfc9421" target="_blank" rel="noopener noreferrer">RFC 9421</a> and
+    <a href="https://www.rfc-editor.org/rfc/rfc9530" target="_blank" rel="noopener noreferrer">RFC 9530</a>.
+  </footer>
+</body>
+</html>

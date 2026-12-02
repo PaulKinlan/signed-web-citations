@@ -377,14 +377,51 @@ function corsHeaders(extra: Record<string, string> = {}): Record<string, string>
   };
 }
 
+/** Paths that serve the VeriQuote real-world app shell (public/app/index.html). */
+const APP_SHELL_PATHS = new Set(["/app", "/app/", "/app/index.html"]);
+
+/**
+ * Fetches an asset, following same-origin asset redirects internally (e.g. trailing-slash
+ * normalisation) so /app and /app/ both answer 200 instead of 30x.
+ */
+async function fetchAssetFollowingRedirects(env: Env, url: string, method: string): Promise<Response> {
+  let target = url;
+  for (let hop = 0; hop < 3; hop += 1) {
+    const res = await env.ASSETS.fetch(new Request(target, { method, redirect: "manual" }));
+    const location = res.headers.get("Location");
+    if (res.status >= 300 && res.status < 400 && location) {
+      const next = new URL(location, target);
+      if (next.origin !== new URL(url).origin) return res;
+      target = next.toString();
+      continue;
+    }
+    return res;
+  }
+  return env.ASSETS.fetch(new Request(target, { method }));
+}
+
 async function serveStaticAsset(request: Request, env: Env, pathname: string): Promise<Response> {
-  const assetReq =
-    pathname === "/"
-      ? new Request(new URL("/index.html", request.url).toString(), { method: request.method })
-      : request;
-  const assetResponse = await env.ASSETS.fetch(assetReq);
+  let assetResponse: Response;
+  if (pathname === "/") {
+    assetResponse = await env.ASSETS.fetch(
+      new Request(new URL("/index.html", request.url).toString(), { method: request.method }),
+    );
+  } else if (APP_SHELL_PATHS.has(pathname)) {
+    assetResponse = await fetchAssetFollowingRedirects(
+      env,
+      new URL("/app/index.html", request.url).toString(),
+      request.method,
+    );
+  } else {
+    assetResponse = await env.ASSETS.fetch(request);
+  }
   const headers = new Headers(assetResponse.headers);
-  if (NO_CACHE_STATIC_PATHS.has(pathname) || pathname.startsWith("/lib/")) {
+  if (
+    NO_CACHE_STATIC_PATHS.has(pathname) ||
+    pathname.startsWith("/lib/") ||
+    pathname === "/app" ||
+    pathname.startsWith("/app/")
+  ) {
     headers.set("Cache-Control", "no-cache");
   }
   applySecurityHeaders(headers);

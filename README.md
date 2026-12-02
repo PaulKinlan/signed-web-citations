@@ -29,3 +29,7 @@ The top of the page (`#flow-chart`) is a live decision tree driven by `public/li
 4. **Stage 4 — Verdict:** verified, quote intact (wrapper tolerated), tampered quote, or rejected.
 
 Every quick test, fetch, and manual HTML edit recomputes the path; selecting a node shows its live values in the inspector strip.
+
+## VeriQuote real-world app (`/app`)
+
+`/app` (`public/app/`) is an AI research brief ("Why do hypermedia links outlast opaque app APIs?") with three inline citations. Each quote is fetched live from `/api/articles/:id` and verified in the browser against the `/.well-known` Ed25519 key (`public/app/veriquote-core.js`). The top-bar toggles simulate a rogue aggregator rewriting one word in quote [2] (Quote Altered + word diff) and a CDN ad wrapper around quote [3]'s page (Quote Intact).

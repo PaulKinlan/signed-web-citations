@@ -34,6 +34,8 @@
       "/index.html",
       "/styles.css",
       "/app.js",
+      "/app",
+      "/app/*",
       "/lib/*",
       "/api/*",
       "/articles/*",
